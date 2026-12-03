@@ -142,6 +142,86 @@ def maximal_minors(matrix):
     return np.array(values)
 
 
+def interval_product(intervals):
+    # Перемножаем несколько интервалов.
+    result_lower = 1.0
+    result_upper = 1.0
+
+    for lower, upper in intervals:
+        products = (
+            result_lower * lower,
+            result_lower * upper,
+            result_upper * lower,
+            result_upper * upper,
+        )
+        result_lower = min(products)
+        result_upper = max(products)
+
+    return result_lower, result_upper
+
+
+def natural_determinant_interval(center, delta):
+    # Интервальная подстановка в формулу определителя матрицы 3 x 3.
+    lower = center - delta
+    upper = center + delta
+
+    positive_terms = ((0, 1, 2), (1, 2, 0), (2, 0, 1))
+    negative_terms = ((2, 1, 0), (1, 0, 2), (0, 2, 1))
+
+    def product_for_permutation(permutation):
+        intervals = [
+            (lower[row, permutation[row]], upper[row, permutation[row]])
+            for row in range(3)
+        ]
+        return interval_product(intervals)
+
+    positive_products = [
+        product_for_permutation(permutation) for permutation in positive_terms
+    ]
+    negative_products = [
+        product_for_permutation(permutation) for permutation in negative_terms
+    ]
+
+    determinant_lower = sum(value[0] for value in positive_products) - sum(
+        value[1] for value in negative_products
+    )
+    determinant_upper = sum(value[1] for value in positive_products) - sum(
+        value[0] for value in negative_products
+    )
+
+    return determinant_lower, determinant_upper
+
+
+def exact_determinant_range(center, delta):
+    # Определитель линеен по каждому элементу, поэтому его крайние
+    # значения достигаются в вершинах интервальной матрицы.
+    determinants = []
+
+    for signs in product((-1.0, 1.0), repeat=center.size):
+        endpoint_matrix = center + delta * np.array(signs).reshape(center.shape)
+        determinants.append(np.linalg.det(endpoint_matrix))
+
+    return min(determinants), max(determinants)
+
+
+def find_naive_determinant_delta(center, right_boundary):
+    # Ищем радиус, при котором интервальная оценка определителя
+    # впервые начинает содержать ноль.
+    left = 0.0
+    right = right_boundary
+
+    for _ in range(60):
+        middle = (left + right) / 2.0
+        determinant_lower, _ = natural_determinant_interval(center, middle)
+
+        if determinant_lower <= 0.0:
+            right = middle
+        else:
+            left = middle
+
+    return right
+
+
 def print_result(name, center, D, delta, x, A_prime):
     exact_delta = Fraction(delta).limit_denominator(1_000_000)
 
@@ -202,6 +282,17 @@ def main():
         x,
         A_prime,
     )
+
+    naive_delta = find_naive_determinant_delta(A2_CENTER, delta)
+    natural_range = natural_determinant_interval(A2_CENTER, naive_delta)
+    exact_range = exact_determinant_range(A2_CENTER, naive_delta)
+
+    print("\nИнтервальная оценка определителя A2")
+    print(f"Первое включение нуля: delta = {naive_delta:.10f}")
+    print(f"Интервальная оценка: [{natural_range[0]:.10f}, "
+          f"{natural_range[1]:.10f}]")
+    print(f"Точный диапазон: [{exact_range[0]:.10f}, "
+          f"{exact_range[1]:.10f}]")
 
 
 if __name__ == "__main__":
